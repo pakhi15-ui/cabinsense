@@ -49,7 +49,27 @@ The same prompt and the same test images are used for the base model and the fin
 
 ### Results
 
-_To be filled in from the Kaggle run (`python -m cabinsense.report base=... lora=...`)._
+Zero-shot baseline: `Qwen2.5-VL-3B-Instruct`, 4-bit, same prompt, 200 road and 200 cabin test images ([`results/base/metrics.json`](results/base/metrics.json)). The fine-tuned column will be added after training.
+
+| Road | Base |
+|---|---|
+| Strict JSON | 0.835 |
+| Hazard F1 (type + position) | 0.219 |
+| Hallucinated hazards ↓ | 0.533 |
+| Risk accuracy | 0.355 |
+| Weather accuracy | 0.570 |
+| Clear-road accuracy (says "no hazards" when there are none) | 0.000 |
+
+| Cabin | Base |
+|---|---|
+| Driver-state accuracy (10 classes, chance = 0.10) | 0.320 |
+| Driver-state macro-F1 | 0.256 |
+| Distraction recall (distracted drivers caught) | 0.670 |
+| Risk accuracy | 0.665 |
+
+Latency: 5.95 s per image (4-bit, batch 8, Kaggle T4, unoptimized).
+
+What the baseline shows: the general model formats JSON well, but more than half of the hazards it reports are not in the scene, it never reports an empty road, and it misses one in three distracted drivers.
 
 ## Quick start
 
