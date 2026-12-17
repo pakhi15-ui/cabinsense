@@ -30,3 +30,16 @@ def test_build_end_to_end(fake_datasets, tmp_path):
     assert not subjects["train"] & subjects["val"]
     assert not subjects["val"] & subjects["test"]
     assert json.loads((out / "stats.json").read_text())["train"]["total"] == len(splits["train"])
+
+
+def test_bdd_images_found_in_nested_subfolders(fake_datasets):
+    from cabinsense.data.bdd100k import load_bdd100k
+
+    nested = fake_datasets["bdd_images"] / "trainA"
+    nested.mkdir()
+    moved = sorted(fake_datasets["bdd_images"].glob("*.jpg"))[:15]
+    for img in moved:
+        img.rename(nested / img.name)
+    recs = load_bdd100k(fake_datasets["bdd_labels"], fake_datasets["bdd_images"], "train")
+    assert len(recs) == 40
+    assert sum("/trainA/" in r["image"] for r in recs) == 15

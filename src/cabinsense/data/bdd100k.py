@@ -7,6 +7,7 @@ or 2020 "det_20" format) and the matching ``images/100k/<split>`` folder.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from ..labels import Box, road_target
@@ -35,14 +36,28 @@ def _boxes(frame: dict) -> list[Box]:
     return boxes
 
 
+def index_images(images_dir: Path | str) -> dict[str, Path]:
+    """Map file name -> path for every image under ``images_dir``, recursively.
+
+    Some BDD100K mirrors put the frames in nested subfolders (e.g. trainA/,
+    trainB/), so a flat ``images_dir / name`` lookup misses most of them.
+    """
+    index: dict[str, Path] = {}
+    for root, _, files in os.walk(images_dir):
+        for f in files:
+            if f.lower().endswith((".jpg", ".jpeg", ".png")):
+                index.setdefault(f, Path(root) / f)
+    return index
+
+
 def load_bdd100k(labels_json: Path | str, images_dir: Path | str, source_split: str) -> list[dict]:
-    images_dir = Path(images_dir)
+    images = index_images(images_dir)
     with Path(labels_json).open() as f:
         frames = json.load(f)
     records = []
     for frame in frames:
-        img = images_dir / frame["name"]
-        if not img.exists():
+        img = images.get(frame["name"])
+        if img is None:
             continue
         attrs = frame.get("attributes") or {}
         target = road_target(
