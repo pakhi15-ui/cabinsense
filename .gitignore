@@ -1,7 +1,8 @@
 __pycache__/
 *.egg-info/
 .pytest_cache/
-data/
-outputs/
-results/*/predictions.jsonl
 .venv/
+# Generated data and run outputs (root only; src/cabinsense/data/ is code)
+/data/
+/outputs/
+/results/*/predictions.jsonl
