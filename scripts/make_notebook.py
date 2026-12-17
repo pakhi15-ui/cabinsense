@@ -23,7 +23,11 @@ try:  # private repo: use a Kaggle secret, never paste a token into the notebook
     REPO = REPO.replace("https://", f"https://x-access-token:{{UserSecretsClient().get_secret('GITHUB_TOKEN')}}@")
 except Exception:
     pass  # public repo, or no secret set
-!git clone -q $REPO /kaggle/working/cabinsense
+import os
+if os.path.isdir('/kaggle/working/cabinsense/.git'):
+    !git -C /kaggle/working/cabinsense pull -q $REPO main
+else:
+    !git clone -q $REPO /kaggle/working/cabinsense
 !git -C /kaggle/working/cabinsense remote set-url origin "{REPO_PUBLIC}"
 %cd /kaggle/working/cabinsense
 !pip install -q -U "transformers>=4.51" "peft>=0.14" "accelerate>=1.2" "bitsandbytes>=0.45"
