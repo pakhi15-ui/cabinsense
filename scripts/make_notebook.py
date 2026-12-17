@@ -3,7 +3,9 @@
 import json
 from pathlib import Path
 
-REPO = "https://github.com/<your-username>/cabinsense.git"
+REPO = "https://github.com/pakhi15-ui/cabinsense.git"
+
+REPO_PUBLIC = REPO
 
 cells = [
     ("md", """# CabinSense: QLoRA fine-tuning of a VLM on Kaggle (T4)
@@ -12,11 +14,17 @@ cells = [
 1. Settings → Accelerator → **GPU T4 x2** (one GPU is used) and Internet **on**.
 2. *Add Input* → competition **state-farm-distracted-driver-detection** (join the competition first to accept its rules).
 3. *Add Input* → a **BDD100K** dataset that contains `images/100k/{train,val}` and the label JSONs (search "bdd100k").
-4. Set `REPO` below to your GitHub repo URL.
+4. **If the repo is private:** create a GitHub fine-grained token with *Contents: read* on this repo, then add it in Kaggle under *Add-ons → Secrets* as `GITHUB_TOKEN`. Not needed once the repo is public.
 
 Budget: baseline eval ~20 min, training ~2–3 h, fine-tuned eval ~15 min."""),
     ("code", f"""REPO = "{REPO}"
+try:  # private repo: use a Kaggle secret, never paste a token into the notebook
+    from kaggle_secrets import UserSecretsClient
+    REPO = REPO.replace("https://", f"https://x-access-token:{{UserSecretsClient().get_secret('GITHUB_TOKEN')}}@")
+except Exception:
+    pass  # public repo, or no secret set
 !git clone -q $REPO /kaggle/working/cabinsense
+!git -C /kaggle/working/cabinsense remote set-url origin "{REPO_PUBLIC}"
 %cd /kaggle/working/cabinsense
 !pip install -q -U "transformers>=4.51" "peft>=0.14" "accelerate>=1.2" "bitsandbytes>=0.45"
 !pip install -q -e .
