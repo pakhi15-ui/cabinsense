@@ -34,22 +34,32 @@ else:
 !pip install -q -e .
 !python -m pytest -q"""),
     ("md", "## 1. Find dataset paths automatically"),
-    ("code", """from pathlib import Path
+    ("code", """import os
+from pathlib import Path
 
-def find(pattern, kind="file"):
-    hits = [p for p in Path("/kaggle/input").rglob(pattern) if (p.is_file() if kind == "file" else p.is_dir())]
-    hits.sort(key=lambda p: len(str(p)))
-    return hits[0] if hits else None
+# One pass over /kaggle/input; image folders are not descended into (fast).
+P = {}
+for root, dirs, files in os.walk("/kaggle/input"):
+    r = Path(root)
+    if r.parent.name == "100k" and r.name in ("train", "val"):
+        P.setdefault(f"BDD_{r.name.upper()}_IMAGES", r)
+        dirs[:] = []
+        continue
+    for f in files:
+        if f.endswith("labels_images_train.json") or f == "det_train.json":
+            P.setdefault("BDD_TRAIN_LABELS", r / f)
+        elif f.endswith("labels_images_val.json") or f == "det_val.json":
+            P.setdefault("BDD_VAL_LABELS", r / f)
+        elif f == "driver_imgs_list.csv":
+            P.setdefault("STATEFARM_ROOT", r)
+    if r.name == "train" and r.parent.name == "imgs":
+        dirs[:] = []
 
-BDD_TRAIN_LABELS = find("*labels_images_train.json") or find("det_train.json")
-BDD_VAL_LABELS   = find("*labels_images_val.json") or find("det_val.json")
-BDD_TRAIN_IMAGES = next((p for p in Path("/kaggle/input").rglob("train") if p.is_dir() and p.parent.name == "100k"), None)
-BDD_VAL_IMAGES   = next((p for p in Path("/kaggle/input").rglob("val") if p.is_dir() and p.parent.name == "100k"), None)
-STATEFARM_ROOT   = find("driver_imgs_list.csv").parent
-
-for k, v in dict(BDD_TRAIN_LABELS=BDD_TRAIN_LABELS, BDD_VAL_LABELS=BDD_VAL_LABELS, BDD_TRAIN_IMAGES=BDD_TRAIN_IMAGES,
-                 BDD_VAL_IMAGES=BDD_VAL_IMAGES, STATEFARM_ROOT=STATEFARM_ROOT).items():
-    print(f"{k:18s} {v}")
+BDD_TRAIN_LABELS = P.get("BDD_TRAIN_LABELS"); BDD_VAL_LABELS = P.get("BDD_VAL_LABELS")
+BDD_TRAIN_IMAGES = P.get("BDD_TRAIN_IMAGES"); BDD_VAL_IMAGES = P.get("BDD_VAL_IMAGES")
+STATEFARM_ROOT = P.get("STATEFARM_ROOT")
+for k in ["BDD_TRAIN_LABELS", "BDD_VAL_LABELS", "BDD_TRAIN_IMAGES", "BDD_VAL_IMAGES", "STATEFARM_ROOT"]:
+    print(f"{k:18s} {P.get(k)}")
 # If anything printed None, set it by hand above."""),
     ("md", "## 2. Build the dataset"),
     ("code", """!python -m cabinsense.data.build \\
