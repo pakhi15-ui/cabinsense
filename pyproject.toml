@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cabinsense"
+version = "0.1.0"
+description = "Edge-ready vision-language co-pilot for road hazards and driver monitoring, fine-tuned with QLoRA."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pydantic>=2.5", "pillow>=10", "pyyaml>=6"]
+
+[project.optional-dependencies]
+ml = [
+  "torch>=2.3",
+  "transformers>=4.51",
+  "peft>=0.14",
+  "accelerate>=1.2",
+  "bitsandbytes>=0.45",
+]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,18 @@
+# QLoRA on one 16 GB T4 (Kaggle / Colab free tier).
+# ~6000 training samples x 1 epoch with an effective batch of 16 = ~375 steps.
+model_id: Qwen/Qwen2.5-VL-3B-Instruct
+train_file: data/processed/train.jsonl
+val_file: data/processed/val.jsonl
+output_dir: outputs/cabinsense-lora
+load_in_4bit: true
+max_pixels: 200704        # 448*448 -> ~256 visual tokens per image
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+epochs: 1
+learning_rate: 0.0002
+batch_size: 2
+grad_accum: 8
+eval_steps: 100
+logging_steps: 10
+max_val_samples: 200
