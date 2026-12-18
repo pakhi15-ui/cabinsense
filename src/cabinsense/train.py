@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -59,6 +61,19 @@ class TrainConfig:
         return cls(**raw)
 
 
+def warmup_steps(n_train: int, cfg: "TrainConfig") -> int:
+    """Warmup as an integer step count.
+
+    transformers 5.x dropped ``warmup_ratio``; an int ``warmup_steps`` works
+    on every version, so the ratio is converted here.
+    """
+    if cfg.max_steps > 0:
+        total = cfg.max_steps
+    else:
+        total = math.ceil(math.ceil(n_train / (cfg.batch_size * cfg.grad_accum)) * cfg.epochs)
+    return max(1, round(total * cfg.warmup_ratio)) if cfg.warmup_ratio > 0 else 0
+
+
 def answer_text(target: dict) -> str:
     return json.dumps(target, ensure_ascii=False)
 
@@ -98,6 +113,9 @@ class Collator:
 
 
 def train(cfg: TrainConfig) -> None:
+    # Kaggle offers 2 GPUs; a 4-bit model must stay on one, or the Trainer
+    # wraps it in DataParallel and fails. Must be set before torch loads.
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     import torch
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     from transformers import Trainer, TrainingArguments
@@ -131,7 +149,7 @@ def train(cfg: TrainConfig) -> None:
         gradient_accumulation_steps=cfg.grad_accum,
         learning_rate=cfg.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_ratio=cfg.warmup_ratio,
+        warmup_steps=warmup_steps(len(train_ds), cfg),
         logging_steps=cfg.logging_steps,
         eval_strategy="steps" if val_ds else "no",
         eval_steps=cfg.eval_steps,

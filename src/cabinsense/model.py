@@ -22,8 +22,12 @@ def load_model(
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
+    import transformers
+
     dtype = compute_dtype()
-    kwargs: dict = {"torch_dtype": dtype}
+    # `torch_dtype` was renamed `dtype` in transformers 4.56.
+    major, minor = (int(x) for x in transformers.__version__.split(".")[:2])
+    kwargs: dict = {"dtype" if (major, minor) >= (4, 56) else "torch_dtype": dtype}
     if torch.cuda.is_available():
         kwargs["device_map"] = {"": 0}
     if load_in_4bit:
