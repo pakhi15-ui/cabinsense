@@ -13,11 +13,11 @@ cells = [
 **Setup (once):** Settings → Accelerator → **GPU T4 x2**, Internet **on**; *Add Input* → competition
 **state-farm-distracted-driver-detection** (accept its rules first) and dataset **solesensei/bdd100k**.
 
-**Run in the background (recommended, ~7.5 h):** *Save Version* → **Save & Run All (Commit)** → *Save*.
+**Run in the background (recommended, about 7.5 h):** *Save Version* → **Save & Run All (Commit)** → *Save*.
 You can close the browser. When the version finishes, open it → **Output** → download `cabinsense_outputs.zip`.
 
-What runs: build data (~8 min) → QLoRA training on both GPUs (stops and saves at 6.5 h at most)
-→ evaluation of the fine-tuned model (~40 min) → before/after table. The zero-shot baseline is
+What runs: build data (about 8 min) → QLoRA training on both GPUs (stops and saves at 6.5 h at most)
+→ evaluation of the fine-tuned model (about 40 min) → before/after table. The zero-shot baseline is
 already in the repo (`results/base/metrics.json`), so it is skipped."""),
     ("code", f"""REPO = "{REPO}"
 try:  # private repo: use a Kaggle secret, never paste a token into the notebook
