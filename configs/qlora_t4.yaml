@@ -15,4 +15,5 @@ batch_size: 2
 grad_accum: 8
 eval_steps: 100
 logging_steps: 10
-max_val_samples: 200
+max_val_samples: 64
+max_train_hours: 6.5        # one T4 is ~120 s/step: stops after ~195 steps

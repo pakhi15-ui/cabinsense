@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import os
+import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -48,6 +49,7 @@ class TrainConfig:
     eval_steps: int = 100
     logging_steps: int = 10
     max_val_samples: int = 200
+    max_train_hours: float = 0.0  # stop cleanly and save after this long (0 = no limit)
     seed: int = 0
     extra: dict = field(default_factory=dict)
 
@@ -61,7 +63,12 @@ class TrainConfig:
         return cls(**raw)
 
 
-def warmup_steps(n_train: int, cfg: "TrainConfig") -> int:
+def world_size() -> int:
+    """Number of training processes (2 when launched with torchrun on 2 GPUs)."""
+    return int(os.environ.get("WORLD_SIZE", "1"))
+
+
+def warmup_steps(n_train: int, cfg: "TrainConfig", n_procs: int = 1) -> int:
     """Warmup as an integer step count.
 
     transformers 5.x dropped ``warmup_ratio``; an int ``warmup_steps`` works
@@ -70,7 +77,8 @@ def warmup_steps(n_train: int, cfg: "TrainConfig") -> int:
     if cfg.max_steps > 0:
         total = cfg.max_steps
     else:
-        total = math.ceil(math.ceil(n_train / (cfg.batch_size * cfg.grad_accum)) * cfg.epochs)
+        per_step = cfg.batch_size * cfg.grad_accum * n_procs
+        total = math.ceil(math.ceil(n_train / per_step) * cfg.epochs)
     return max(1, round(total * cfg.warmup_ratio)) if cfg.warmup_ratio > 0 else 0
 
 
@@ -112,17 +120,52 @@ class Collator:
         return dict(enc)
 
 
+def time_budget_callback(hours: float):
+    """Stop training cleanly once ``hours`` have passed, so a run never hits
+    the platform's session limit and loses everything.
+
+    With several processes (DDP) every rank must stop at the same step, or
+    they deadlock; the decision is therefore all-reduced across ranks.
+    """
+    import torch
+    import torch.distributed as dist
+    from transformers import TrainerCallback
+
+    class TimeBudget(TrainerCallback):
+        def on_train_begin(self, args, state, control, **kwargs):
+            self.start = time.time()
+
+        def on_step_end(self, args, state, control, **kwargs):
+            over = time.time() - self.start > hours * 3600
+            if dist.is_available() and dist.is_initialized():
+                flag = torch.tensor([float(over)], device=f"cuda:{torch.cuda.current_device()}")
+                dist.all_reduce(flag, op=dist.ReduceOp.MAX)
+                over = bool(flag.item())
+            if over:
+                control.should_training_stop = True
+                control.should_save = True
+            return control
+
+    return TimeBudget()
+
+
 def train(cfg: TrainConfig) -> None:
-    # Kaggle offers 2 GPUs; a 4-bit model must stay on one, or the Trainer
-    # wraps it in DataParallel and fails. Must be set before torch loads.
-    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+    n_procs = world_size()
+    local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+    if n_procs == 1:
+        # Single process on a 2-GPU machine: keep the 4-bit model on one GPU,
+        # or the Trainer wraps it in DataParallel and fails. Set before torch loads.
+        os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     import torch
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     from transformers import Trainer, TrainingArguments
 
     from .model import compute_dtype, load_model
 
-    model, processor = load_model(cfg.model_id, load_in_4bit=cfg.load_in_4bit, for_training=True)
+    # With torchrun (DDP) each process holds a full copy of the model on its own GPU.
+    model, processor = load_model(
+        cfg.model_id, load_in_4bit=cfg.load_in_4bit, for_training=True, device_index=local_rank
+    )
     if cfg.load_in_4bit:
         model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
     model = get_peft_model(
@@ -149,7 +192,7 @@ def train(cfg: TrainConfig) -> None:
         gradient_accumulation_steps=cfg.grad_accum,
         learning_rate=cfg.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_steps=warmup_steps(len(train_ds), cfg),
+        warmup_steps=warmup_steps(len(train_ds), cfg, n_procs),
         logging_steps=cfg.logging_steps,
         eval_strategy="steps" if val_ds else "no",
         eval_steps=cfg.eval_steps,
@@ -163,6 +206,7 @@ def train(cfg: TrainConfig) -> None:
         optim="paged_adamw_8bit" if cfg.load_in_4bit else "adamw_torch",
         remove_unused_columns=False,
         dataloader_num_workers=2,
+        ddp_find_unused_parameters=False if n_procs > 1 else None,
         report_to="none",
         seed=cfg.seed,
         **cfg.extra,
@@ -173,14 +217,23 @@ def train(cfg: TrainConfig) -> None:
         train_dataset=train_ds,
         eval_dataset=val_ds,
         data_collator=Collator(processor, cfg.max_pixels),
+        callbacks=[time_budget_callback(cfg.max_train_hours)] if cfg.max_train_hours > 0 else None,
     )
     trainer.train()
     final = Path(cfg.output_dir) / "final"
-    model.save_pretrained(final)
-    processor.save_pretrained(final)
-    (final / "train_config.json").write_text(json.dumps(asdict(cfg), indent=2))
-    (final / "log_history.json").write_text(json.dumps(trainer.state.log_history, indent=2))
-    print(f"Saved adapter to {final}")
+    trainer.save_model(str(final))  # main process only; saves the LoRA adapter
+    if trainer.is_world_process_zero():
+        processor.save_pretrained(final)
+        summary = {
+            "global_step": trainer.state.global_step,
+            "max_steps": trainer.state.max_steps,
+            "processes": n_procs,
+            "effective_batch": cfg.batch_size * cfg.grad_accum * n_procs,
+            "stopped_by_time_budget": trainer.state.global_step < trainer.state.max_steps,
+        }
+        (final / "train_config.json").write_text(json.dumps(asdict(cfg) | {"run": summary}, indent=2))
+        (final / "log_history.json").write_text(json.dumps(trainer.state.log_history, indent=2))
+        print(f"Saved adapter to {final}: {summary}")
 
 
 def main(argv=None) -> None:

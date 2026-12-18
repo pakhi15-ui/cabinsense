@@ -22,3 +22,12 @@ def test_warmup_steps_from_ratio():
     assert warmup_steps(6000, cfg) == 1
     cfg.warmup_ratio = 0
     assert warmup_steps(6000, cfg) == 0
+
+
+def test_warmup_counts_all_processes_and_configs_load():
+    from cabinsense.train import TrainConfig, warmup_steps
+
+    cfg = TrainConfig.from_yaml("configs/qlora_t4x2.yaml")
+    assert cfg.batch_size * cfg.grad_accum * 2 == 16
+    assert warmup_steps(6000, cfg, n_procs=2) == 11   # 375 steps * 0.03
+    assert TrainConfig.from_yaml("configs/qlora_t4.yaml").max_train_hours == 6.5

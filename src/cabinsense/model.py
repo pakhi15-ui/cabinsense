@@ -18,6 +18,7 @@ def load_model(
     adapter: str | None = None,
     load_in_4bit: bool = False,
     for_training: bool = False,
+    device_index: int = 0,
 ):
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
@@ -29,7 +30,7 @@ def load_model(
     major, minor = (int(x) for x in transformers.__version__.split(".")[:2])
     kwargs: dict = {"dtype" if (major, minor) >= (4, 56) else "torch_dtype": dtype}
     if torch.cuda.is_available():
-        kwargs["device_map"] = {"": 0}
+        kwargs["device_map"] = {"": device_index}
     if load_in_4bit:
         kwargs["quantization_config"] = BitsAndBytesConfig(
             load_in_4bit=True,

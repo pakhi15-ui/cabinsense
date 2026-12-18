@@ -8,15 +8,17 @@ REPO = "https://github.com/pakhi15-ui/cabinsense.git"
 REPO_PUBLIC = REPO
 
 cells = [
-    ("md", """# CabinSense: QLoRA fine-tuning of a VLM on Kaggle (T4)
+    ("md", """# CabinSense: QLoRA fine-tuning of a VLM on Kaggle (2x T4)
 
-**Before running:**
-1. Settings → Accelerator → **GPU T4 x2** (one GPU is used) and Internet **on**.
-2. *Add Input* → competition **state-farm-distracted-driver-detection** (join the competition first to accept its rules).
-3. *Add Input* → a **BDD100K** dataset that contains `images/100k/{train,val}` and the label JSONs (search "bdd100k").
-4. **If the repo is private:** create a GitHub fine-grained token with *Contents: read* on this repo, then add it in Kaggle under *Add-ons → Secrets* as `GITHUB_TOKEN`. Not needed once the repo is public.
+**Setup (once):** Settings → Accelerator → **GPU T4 x2**, Internet **on**; *Add Input* → competition
+**state-farm-distracted-driver-detection** (accept its rules first) and dataset **solesensei/bdd100k**.
 
-Budget: baseline eval ~20 min, training ~2–3 h, fine-tuned eval ~15 min."""),
+**Run in the background (recommended, ~7.5 h):** *Save Version* → **Save & Run All (Commit)** → *Save*.
+You can close the browser. When the version finishes, open it → **Output** → download `cabinsense_outputs.zip`.
+
+What runs: build data (~8 min) → QLoRA training on both GPUs (stops and saves at 6.5 h at most)
+→ evaluation of the fine-tuned model (~40 min) → before/after table. The zero-shot baseline is
+already in the repo (`results/base/metrics.json`), so it is skipped."""),
     ("code", f"""REPO = "{REPO}"
 try:  # private repo: use a Kaggle secret, never paste a token into the notebook
     from kaggle_secrets import UserSecretsClient
@@ -67,18 +69,34 @@ for k in ["BDD_TRAIN_LABELS", "BDD_VAL_LABELS", "BDD_TRAIN_IMAGES", "BDD_VAL_IMA
     --bdd-val-labels "{BDD_VAL_LABELS}" --bdd-val-images "{BDD_VAL_IMAGES}" \\
     --statefarm-root "{STATEFARM_ROOT}" --out data/processed
 !head -c 600 data/processed/train.jsonl"""),
-    ("md", "## 3. Zero-shot baseline (base model, no fine-tuning)"),
-    ("code", """!python -m cabinsense.evaluate run --data data/processed/test.jsonl --out results/base \\
-    --load-4bit --limit-per-task 200 --batch-size 8"""),
-    ("md", "## 4. Smoke test, then full QLoRA training\nThe 5-step run catches setup errors in a minute. Watch that the loss goes down and is not `nan`."),
-    ("code", """!python -m cabinsense.train --config configs/qlora_t4.yaml --max-steps 5"""),
-    ("code", """!python -m cabinsense.train --config configs/qlora_t4.yaml"""),
+    ("md", "## 3. Zero-shot baseline\nSkipped when `results/base/metrics.json` is already in the repo."),
+    ("code", """import os
+if os.path.exists("results/base/metrics.json"):
+    print("Baseline already in repo, skipping.")
+else:
+    !python -m cabinsense.evaluate run --data data/processed/test.jsonl --out results/base \\
+        --load-4bit --limit-per-task 200 --batch-size 8"""),
+    ("md", """## 4. QLoRA training
+Both GPUs via `torchrun` (one model copy each). If that fails within 30 minutes, it retries on one GPU.
+Either way training stops and saves after at most 6.5 h."""),
+    ("code", """import os, time, torch
+!rm -rf outputs/cabinsense-lora
+FINAL = "outputs/cabinsense-lora/final/adapter_config.json"
+t0 = time.time()
+print("GPUs:", torch.cuda.device_count())
+if torch.cuda.device_count() >= 2:
+    !torchrun --nproc_per_node 2 -m cabinsense.train --config configs/qlora_t4x2.yaml
+if not os.path.exists(FINAL) and time.time() - t0 < 1800:
+    print("2-GPU run did not finish; retrying on 1 GPU")
+    !python -m cabinsense.train --config configs/qlora_t4.yaml
+assert os.path.exists(FINAL), "Training did not produce an adapter; see the log above."
+!cat outputs/cabinsense-lora/final/train_config.json | tail -8"""),
     ("md", "## 5. Evaluate the fine-tuned model on the same test images"),
     ("code", """!python -m cabinsense.evaluate run --data data/processed/test.jsonl --out results/lora \\
     --adapter outputs/cabinsense-lora/final --load-4bit --limit-per-task 200 --batch-size 8
-!python -m cabinsense.report base=results/base/metrics.json lora=results/lora/metrics.json"""),
-    ("md", "## 6. Save outputs\nDownload `cabinsense_outputs.zip` from the Output tab (adapter + metrics + predictions)."),
-    ("code", """!zip -qr /kaggle/working/cabinsense_outputs.zip outputs/cabinsense-lora/final results data/processed/stats.json
+!python -m cabinsense.report base=results/base/metrics.json lora=results/lora/metrics.json | tee results/comparison.md"""),
+    ("md", "## 6. Save outputs\nDownload `cabinsense_outputs.zip` from the Output tab (adapter, metrics, predictions, training log)."),
+    ("code", """!cd /kaggle/working/cabinsense && zip -qr /kaggle/working/cabinsense_outputs.zip outputs/cabinsense-lora/final results data/processed/stats.json
 !ls -lh /kaggle/working/cabinsense_outputs.zip"""),
 ]
 
