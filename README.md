@@ -49,27 +49,39 @@ The same prompt and the same test images are used for the base model and the fin
 
 ### Results
 
-Zero-shot baseline: `Qwen2.5-VL-3B-Instruct`, 4-bit, same prompt, 200 road and 200 cabin test images ([`results/base/metrics.json`](results/base/metrics.json)). The fine-tuned column will be added after training.
+Same base model (`Qwen2.5-VL-3B-Instruct`, 4-bit), same prompt, same 200 road + 200 cabin **held-out** test images. The only difference is the LoRA adapter (30M trainable parameters, 0.8% of the model), trained with QLoRA on Kaggle T4 GPUs.
+Raw numbers: [`results/base/metrics.json`](results/base/metrics.json), [`results/lora/metrics.json`](results/lora/metrics.json).
 
-| Road | Base |
-|---|---|
-| Strict JSON | 0.835 |
-| Hazard F1 (type + position) | 0.219 |
-| Hallucinated hazards ↓ | 0.533 |
-| Risk accuracy | 0.355 |
-| Weather accuracy | 0.570 |
-| Clear-road accuracy (says "no hazards" when there are none) | 0.000 |
+**Road (BDD100K dashcam)**
 
-| Cabin | Base |
-|---|---|
-| Driver-state accuracy (10 classes, chance = 0.10) | 0.320 |
-| Driver-state macro-F1 | 0.256 |
-| Distraction recall (distracted drivers caught) | 0.670 |
-| Risk accuracy | 0.665 |
+| Metric | Base | + LoRA | Change |
+|---|---|---|---|
+| Hazard F1 (type + position) | 0.219 | **0.565** | 2.6× |
+| Hazard F1 (type only) | 0.332 | **0.634** | 1.9× |
+| Hallucinated hazards ↓ | 0.533 | **0.119** | 4.5× fewer |
+| Clear-road accuracy (says "no hazards" when there are none) | 0.000 | **0.972** | |
+| Risk accuracy | 0.355 | **0.780** | +42.5 pts |
+| Weather accuracy | 0.570 | **0.825** | +25.5 pts |
+| Time-of-day accuracy | 0.710 | **0.890** | +18 pts |
+| Strict JSON (nothing but the JSON object) | 0.835 | **1.000** | |
 
-Latency: 5.95 s per image (4-bit, batch 8, Kaggle T4, unoptimized).
+**Cabin (State Farm driver monitoring, drivers unseen in training)**
 
-What the baseline shows: the general model formats JSON well, but more than half of the hazards it reports are not in the scene, it never reports an empty road, and it misses one in three distracted drivers.
+| Metric | Base | + LoRA | Change |
+|---|---|---|---|
+| Driver-state accuracy (10 classes, chance = 0.10) | 0.320 | **0.820** | +50 pts |
+| Driver-state macro-F1 | 0.256 | **0.818** | 3.2× |
+| Distraction F1 | 0.800 | **0.958** | |
+| Distracted drivers caught (recall) | 0.670 | **0.955** | misses 1 in 22 instead of 1 in 3 |
+| Risk accuracy | 0.665 | **0.875** | +21 pts |
+| Schema-valid output | 0.975 | **1.000** | |
+
+**Takeaways**
+- The base model already writes JSON; what fine-tuning fixes is *grounding*. It stops inventing hazards (53% → 12%) and learns to say a road is clear.
+- Driver-state accuracy generalises to drivers it never saw, because the split is by driver, not by image.
+- Hazard recall (0.51) is the weakest number: small and distant road users at 448×448 input resolution are the main misses. Higher resolution is the next experiment.
+
+Latency: 5.1 s per image with the adapter (4-bit, batch 8, Kaggle T4, plain `generate`, unoptimized). Making this edge-friendly is the next milestone.
 
 ## Quick start
 
@@ -99,7 +111,8 @@ On a free GPU, use [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb
 
 - [x] Dataset pipeline, schemas, metrics, unit tests
 - [x] QLoRA training and evaluation scripts, Kaggle notebook
-- [ ] Baseline vs. LoRA results and error analysis
+- [x] Baseline vs. LoRA results
+- [ ] Error analysis (per-class confusion, missed hazards)
 - [ ] Edge export (merged weights → GGUF / ONNX), latency benchmark
 - [ ] Gradio demo + FastAPI service + Docker
 
