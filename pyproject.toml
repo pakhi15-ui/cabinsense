@@ -18,6 +18,7 @@ ml = [
   "accelerate>=1.2",
   "bitsandbytes>=0.45",
 ]
+app = ["gradio>=6,<7"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]

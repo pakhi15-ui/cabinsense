@@ -1,16 +1,33 @@
-"""Loading the base VLM, optionally in 4-bit, optionally with a LoRA adapter."""
+"""Loading the base VLM, optionally in 4-bit, optionally with a LoRA adapter.
+
+Runs on an NVIDIA GPU (4-bit via bitsandbytes), an Apple-silicon Mac (MPS,
+float16, no 4-bit) or a CPU (float32, slow).
+"""
 
 from __future__ import annotations
 
+import warnings
+
 DEFAULT_MODEL = "Qwen/Qwen2.5-VL-3B-Instruct"
+
+
+def device_kind() -> str:
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 
 def compute_dtype():
     import torch
 
-    if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
-        return torch.bfloat16
-    return torch.float16 if torch.cuda.is_available() else torch.float32
+    kind = device_kind()
+    if kind == "cuda":
+        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    return torch.float16 if kind == "mps" else torch.float32
 
 
 def load_model(
@@ -20,16 +37,20 @@ def load_model(
     for_training: bool = False,
     device_index: int = 0,
 ):
-    import torch
+    import torch  # noqa: F401
+    import transformers
     from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
-    import transformers
-
+    kind = device_kind()
     dtype = compute_dtype()
+    if load_in_4bit and kind != "cuda":
+        warnings.warn(f"4-bit loading needs an NVIDIA GPU; loading in {dtype} on {kind} instead.")
+        load_in_4bit = False
+
     # `torch_dtype` was renamed `dtype` in transformers 4.56.
     major, minor = (int(x) for x in transformers.__version__.split(".")[:2])
     kwargs: dict = {"dtype" if (major, minor) >= (4, 56) else "torch_dtype": dtype}
-    if torch.cuda.is_available():
+    if kind == "cuda":
         kwargs["device_map"] = {"": device_index}
     if load_in_4bit:
         kwargs["quantization_config"] = BitsAndBytesConfig(
@@ -39,6 +60,8 @@ def load_model(
             bnb_4bit_compute_dtype=dtype,
         )
     model = AutoModelForImageTextToText.from_pretrained(model_id, **kwargs)
+    if kind != "cuda":
+        model = model.to(kind)
     processor = AutoProcessor.from_pretrained(model_id)
 
     if adapter:

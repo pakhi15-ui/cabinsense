@@ -83,6 +83,26 @@ Raw numbers: [`results/base/metrics.json`](results/base/metrics.json), [`results
 
 Latency: 5.1 s per image with the adapter (4-bit, batch 8, Kaggle T4, plain `generate`, unoptimized). Making this edge-friendly is the next milestone.
 
+## Demo
+
+A Gradio web app ([`app.py`](src/cabinsense/app.py)): upload a front-camera or driver-camera frame and get
+- the **driver alert**, colored by risk,
+- the frame **annotated** with the zones that hold hazards (the model reports left / center / right zones, not boxes),
+- the validated **JSON** that an in-vehicle system would consume,
+- optionally the **base model's answer to the same image**, with the LoRA adapter switched off, so the effect of fine-tuning is visible side by side.
+
+**On Kaggle (free GPU):** open [`notebooks/kaggle_demo.ipynb`](notebooks/kaggle_demo.ipynb), add the training notebook's output as an input, *Run All*, then open the `gradio.live` link it prints.
+
+**Anywhere with an NVIDIA GPU:**
+```bash
+pip install -e ".[ml,app]"
+python -m cabinsense.app --adapter path/to/cabinsense-lora/final --share
+```
+On an Apple-silicon Mac the same command runs in float16 on the GPU (no 4-bit), which is slower.
+`python -m cabinsense.app --placeholder` shows the layout with fixed, clearly labelled outputs and no model.
+
+Example images come from the datasets' *test* side and are read from wherever the datasets are mounted. They are never copied into this repo, because the dataset licences do not allow redistribution.
+
 ## Quick start
 
 ```bash
@@ -114,7 +134,8 @@ On a free GPU, use [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb
 - [x] Baseline vs. LoRA results
 - [ ] Error analysis (per-class confusion, missed hazards)
 - [ ] Edge export (merged weights → GGUF / ONNX), latency benchmark
-- [ ] Gradio demo + FastAPI service + Docker
+- [x] Gradio demo with base-vs-LoRA comparison
+- [ ] FastAPI service + Docker
 
 ## Project layout
 
